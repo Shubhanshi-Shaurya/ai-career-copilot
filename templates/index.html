@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Interview Coach</title>
+  <link rel="icon" href="data:," />
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #f1f5f9; color: #0f172a; margin: 0; padding: 32px 16px; }
+    .container { max-width: 680px; margin: 0 auto; }
+    .card { background: #ffffff; padding: 28px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); }
+    h1 { margin: 0 0 20px; font-size: 24px; display: flex; align-items: center; gap: 8px; }
+    input[type="text"] { width: 100%; padding: 12px 14px; font-size: 16px; border: 1px solid #cbd5e1; border-radius: 10px; margin: 8px 0 16px; }
+    button { padding: 12px 20px; font-size: 15px; font-weight: 600; border: none; border-radius: 10px; cursor: pointer; transition: 0.15s; }
+    .btn-primary { background: #2563eb; color: #fff; width: 100%; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-record { background: #16a34a; color: #fff; padding: 14px 28px; font-size: 16px; }
+    .btn-record:hover { background: #15803d; }
+    .btn-stop { background: #dc2626; color: #fff; padding: 14px 28px; font-size: 16px; }
+    .btn-link { background: none; color: #2563eb; padding: 0; font-size: 14px; }
+    .header-row { display: flex; justify-content: space-between; align-items: center; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; margin-bottom: 18px; }
+    
+    /* Chat Conversation Bubbles */
+    .chat-feed { display: flex; flex-direction: column; gap: 14px; }
+    .bubble { padding: 14px 18px; border-radius: 14px; line-height: 1.6; font-size: 15px; max-width: 90%; }
+    .bubble-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px; display: block; }
+    .ai-bubble { background: #f8fafc; border: 1px solid #e2e8f0; align-self: flex-start; color: #1e293b; }
+    .ai-bubble .bubble-label { color: #2563eb; }
+    .user-bubble { background: #eff6ff; border: 1px solid #bfdbfe; align-self: flex-end; color: #1e3a8a; }
+    .user-bubble .bubble-label { color: #1d4ed8; }
+    .coach-bubble { background: #f0fdf4; border: 1px solid #bbf7d0; align-self: flex-start; color: #14532d; }
+    .coach-bubble .bubble-label { color: #15803d; }
+
+    .controls { text-align: center; margin: 22px 0 8px; }
+    .status { text-align: center; color: #64748b; font-size: 14px; font-style: italic; margin: 10px 0; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>AI Interview Coach</h1>
+
+      
+      <div id="role-section">
+        <label for="role-input"><strong>Target Job Role</strong></label>
+        <input
+          type="text"
+          id="role-input"
+          placeholder="e.g., Data Scientist, Full-Stack Developer"
+          autocomplete="off"
+        />
+        <button class="btn-primary" onclick="startInterview()">Start Interview</button>
+      </div>
+
+     
+      <div id="interview-section" class="hidden">
+        <div class="header-row">
+          <span><strong>Role:</strong> <span id="display-role"></span></span>
+          <button class="btn-link" onclick="resetRole()">Change Role</button>
+        </div>
+
+        <div class="chat-feed">
+          <div class="bubble ai-bubble">
+            <span class="bubble-label">Interviewer</span>
+            <div id="question-text"></div>
+          </div>
+
+          <div id="transcript-box" class="bubble user-bubble hidden">
+            <span class="bubble-label">You</span>
+            <div id="transcript-text"></div>
+          </div>
+
+          <div id="feedback-box" class="bubble coach-bubble hidden">
+            <span class="bubble-label">Coach Feedback</span>
+            <div id="feedback-text" style="margin-bottom: 14px;"></div>
+            <button class="btn-primary" onclick="nextQuestion()">Next Question ➡️</button>
+          </div>
+        </div>
+
+        <div id="record-controls" class="controls">
+          <button id="record-btn" class="btn-record" onclick="startRecording()">Record Answer</button>
+          <button id="stop-btn" class="btn-stop hidden" onclick="stopRecording()">⏹️ Stop & Submit</button>
+        </div>
+
+        <p id="status-text" class="status"></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    let mediaRecorder;
+    let audioChunks = [];
+
+    function cleanText(text) {
+      return text.replace(/[#*`]/g, "").trim();
+    }
+
+    function speakText(text) {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(cleanText(text));
+        utterance.lang = "en-US";
+        utterance.rate = 1.02;
+        window.speechSynthesis.speak(utterance);
+      }
+    }
+
+    function startInterview() {
+      const role = document.getElementById("role-input").value.trim();
+      if (!role) {
+        alert("Please enter a target job role first.");
+        return;
+      }
+      document.getElementById("display-role").innerText = role;
+      document.getElementById("role-section").classList.add("hidden");
+      document.getElementById("interview-section").classList.remove("hidden");
+      document.getElementById("status-text").innerText = "Connecting to interviewer...";
+      socket.emit("start_interview", { role });
+    }
+
+    function resetRole() {
+      window.speechSynthesis.cancel();
+      document.getElementById("interview-section").classList.add("hidden");
+      document.getElementById("role-section").classList.remove("hidden");
+    }
+
+    function nextQuestion() {
+      window.speechSynthesis.cancel();
+      document.getElementById("transcript-box").classList.add("hidden");
+      document.getElementById("feedback-box").classList.add("hidden");
+      document.getElementById("record-controls").classList.remove("hidden");
+      socket.emit("next_question");
+    }
+
+    async function startRecording() {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      audioChunks = [];
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+        const reader = new FileReader();
+        reader.readAsDataURL(audioBlob);
+        reader.onloadend = () => {
+          const base64Audio = reader.result.split(",")[1];
+          socket.emit("submit_audio", { audio: base64Audio });
+        };
+        stream.getTracks().forEach(track => track.stop());
+      };
+
+      mediaRecorder.start();
+      document.getElementById("record-btn").classList.add("hidden");
+      document.getElementById("stop-btn").classList.remove("hidden");
+      document.getElementById("status-text").innerText = "Listening... Speak clearly into your mic.";
+    }
+
+    function stopRecording() {
+      mediaRecorder.stop();
+      document.getElementById("stop-btn").classList.add("hidden");
+      document.getElementById("record-btn").classList.remove("hidden");
+      document.getElementById("record-controls").classList.add("hidden");
+    }
+
+    socket.on("status", (data) => {
+      document.getElementById("status-text").innerText = data.message;
+    });
+
+    socket.on("question", (data) => {
+      document.getElementById("status-text").innerText = "";
+      document.getElementById("question-text").innerText = cleanText(data.question);
+      document.getElementById("transcript-box").classList.add("hidden");
+      document.getElementById("feedback-box").classList.add("hidden");
+      document.getElementById("record-controls").classList.remove("hidden");
+      speakText(data.question);
+    });
+
+    socket.on("transcript", (data) => {
+      document.getElementById("transcript-text").innerText = data.transcript;
+      document.getElementById("transcript-box").classList.remove("hidden");
+    });
+
+    socket.on("feedback", (data) => {
+      document.getElementById("status-text").innerText = "";
+      document.getElementById("feedback-text").innerText = cleanText(data.feedback);
+      document.getElementById("feedback-box").classList.remove("hidden");
+      speakText(data.feedback);
+    });
+  </script>
+</body>
+</html>
