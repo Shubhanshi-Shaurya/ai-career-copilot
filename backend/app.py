@@ -6,6 +6,8 @@ import docx
 import json
 from ai import analyze_resume
 
+from interview_module.coach import generate_question, transcribe_audio, evaluate_answer
+
 
 app=Flask(__name__)
 

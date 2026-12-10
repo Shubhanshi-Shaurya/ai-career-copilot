@@ -1,7 +1,0 @@
-flask
-flask-socketio
-flask-sqlalchemy
-psycopg2-binary
-groq
-python-dotenv
-eventlet

@@ -68,3 +68,17 @@ temp/
 
 
 .cache/
+
+# interview coach 
+
+.env
+*.env
+
+*.db
+*.sqlite3
+instance/
+
+.venv/
+venv/
+__pycache__/
+*.pyc
